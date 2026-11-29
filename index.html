@@ -27,6 +27,10 @@
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#111827; --fg:#f3f4f6; --muted:#9ca3af; --card:#1f2937; } }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family:-apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
   #app { position:fixed; inset:0; width:100%; height:100%; border:0; background:var(--bg); }
+  /* 【交接383 續令一】「我的」頁第一屏的頁殼框（由極小的快照口專案送）：疊在站3 那個框上面、在靜態開頁下面。
+     站3 的框開出來（booking-ready）就收掉它。 */
+  #shell { position:fixed; inset:0; width:100%; height:100%; border:0; z-index:4; background:var(--bg); }
+  #shell[hidden] { display:none; }
   /* 靜態開頁：疊在最上面，站3 開出來（booking-ready）就收掉 */
   #boot { position:fixed; inset:0; z-index:5; background:var(--bg); overflow-y:auto; -webkit-overflow-scrolling:touch; }
   #boot[hidden] { display:none; }
@@ -57,6 +61,7 @@
 <body>
 <div id="loading" role="status" aria-live="polite">載入中…</div>
 <iframe id="app" title="冠億199案 買賣預約單" allow="clipboard-write"></iframe>
+<iframe id="shell" title="冠億199案 今天要處理" hidden></iframe>
 
 <!-- 首屏骨架：純 HTML，不等 JS、不等網路 -->
 <div id="boot" hidden>
@@ -96,19 +101,21 @@
   var 自訂 = ls(function () { return localStorage.getItem('gyb_api') || ''; }, '');
   if (自訂 && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{30,130}\/exec\?sapi=1$/.test(自訂)) { API = 自訂; MK.自訂資料口 = 1; }
   else if (自訂) MK.自訂資料口 = '形狀不合已忽略';
-  var 自訂快照 = ls(function () { return localStorage.getItem('gyb_snap') || ''; }, '');   /* 【交接383】量測／回歸要指到別一顆快照口時用；同一道形狀閘 */
-  if (自訂快照 && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{30,130}\/exec$/.test(自訂快照)) { SNAP = 自訂快照; MK.自訂快照口 = 1; }
-  else if (自訂快照) MK.自訂快照口 = '形狀不合已忽略';
   /* 【交接383】快照口：第一屏那幾個數字的專用小資料口（另一本**極小**的 Apps Script 專案）。
      為什麼要另一本：站3 那本專案的 /exec 一趟派工實量 1.8–2.9 秒（交接268／382／383 都量到），
      極小專案的 /exec 實量 0.93–0.99 秒 ⇒ 第一屏改先問它，不等站3 那一趟（交接383/端點盤點.md）。
      它只存／回「這張 token 自己那一份、台北同一天」的四樣：件數、戶別、戰情列那一行、資料時間（不存班表、不存演練件數）。
      拿不到（跨日／沒存過／連不上）就照舊等站3 資料口 ⇒ 這一條是加上去的捷徑，不是取代。
-     覆蓋用 localStorage 的 gyb_snap、同一道形狀閘，不吃網址參數（理由同下面 gyb_api）。 */
+     【交接383 續令一】同一本專案再多送一樣東西：`?p=me`＝「我的」頁第一屏的頁殼（見下面 殼框）。 */
   var SNAP = 'https://script.google.com/macros/s/AKfycbxydLit5-X41iP0BtfH53E3fiTmh8bBEQs7hVjl6jDKPqredEuahUARxYUpQdcZhHL-aQ/exec';
+  /* 量測／回歸要指到別一顆快照口時用 localStorage 的 gyb_snap，同一道形狀閘，不吃網址參數（理由同 gyb_api）。
+     【交接383 續令一】這一段原本寫在上面、在 `var SNAP = …` 之前 ⇒ 執行順序上永遠被下一行的預設值蓋掉，覆蓋從來沒生效過。搬到預設值之後。 */
+  var 自訂快照 = ls(function () { return localStorage.getItem('gyb_snap') || ''; }, '');
+  if (自訂快照 && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{30,130}\/exec$/.test(自訂快照)) { SNAP = 自訂快照; MK.自訂快照口 = 1; }
+  else if (自訂快照) MK.自訂快照口 = '形狀不合已忽略';
   var TK = 'gyb_token', LK = 'gyb_last';   /* 本機存：登入憑證、上次的數字 */
   var $ = function (id) { return document.getElementById(id); };
-  var boot = $('boot'), app = $('app'), panel = $('panel'), loading = $('loading');
+  var boot = $('boot'), app = $('app'), panel = $('panel'), loading = $('loading'), shell = $('shell');
   var msg = $('msg'), btns = $('btns'), foot = $('foot');
 
   function ls(fn, d) { try { return fn(); } catch (e) { return d; } }
@@ -155,6 +162,7 @@
     /* 【交接383】快照那一包**不交給站3 內框**：站3 收到「完整待辦」就不再被自己那一趟蓋回（前端_js.html:718 ME_TODAY_FULL_），
        交一包可能幾十分鐘前的進去，框裡會整場停在舊數字。框那一側照舊只吃站3 資料口現給的那一包，或框自己那一趟。 */
     if (!舊 && d.快照) mark('畫快照');
+    if (!舊) { 殼值 = d; 交給殼(); }            /* 【交接383 續令一】伺服器給的那一包（快照口或站3）都交給頁殼；localStorage 上次的那一包不交 */
     if (!舊 && !d.快照) { 新值 = d; 交給框(); }
   }
 
@@ -222,9 +230,9 @@
   /* 這則訊息是不是從「我們自己開的那個框」裡面發出來的：
      往上走 ev.source 的父鏈（跨來源也讀得到 .parent），要碰到我們這個 iframe 的 contentWindow 才算。
      站3 的畫面其實在框裡再套一層 *.googleusercontent.com 沙箱 ⇒ ev.source 是孫層，不能直接比 contentWindow。 */
-  function 來自本框(w) {
+  function 來自本框(w, 框) {
     try {
-      var cw = app && app.contentWindow;
+      var cw = (框 || app) && (框 || app).contentWindow;
       for (var i = 0; i < 8 && w; i++) { if (cw && w === cw) return true; var p = w.parent; if (p === w) break; w = p; }
     } catch (e) {}
     return false;
@@ -240,23 +248,47 @@
       if (!/(^|\.)googleusercontent\.com$/.test(h)) { MK.訊息來源不合 = h; return; }
       if (!來自本框(ev.source)) { MK.訊息非本框 = 1; return; }
     }
+    /* 【交接383 續令一】頁殼那一層的兩則訊息（只收沙箱網域、而且必須出自我們自己開的那個殼框）：
+       shell-ready＝頁殼載好了（可以把數字交過去）；shell-painted＝它已經把待辦畫出來了 ⇒ 靜態開頁那一層收掉，讓它見人。 */
+    if (d.gy === 'shell-ready' || d.gy === 'shell-painted') {
+      if (!/(^|\.)googleusercontent\.com$/.test(h) || !來自本框(ev.source, shell)) { MK.殼訊息非本框 = 1; return; }
+      if (d.gy === 'shell-ready') { 殼窗 = ev.source; 殼源 = ev.origin; mark('殼好'); 交給殼(); return; }
+      if (!ready && !放棄) { boot.hidden = true; shell.hidden = false; }   /* 真畫面（站3）還沒出來、也沒放棄 ⇒ 這一屏就是使用者現在看到的 */
+      mark('殼畫好'); return;
+    }
     if (d.gy === 'booking-ready') {
       if (/(^|\.)googleusercontent\.com$/.test(h) && 來自本框(ev.source)) { 框窗 = ev.source; 框源 = ev.origin; 交給框(); }
       if (ready) return;
       ready = true; clearTimeout(timer); mark('框好');
-      panel.hidden = true; loading.hidden = true; boot.hidden = true;   /* 真畫面出來了，靜態開頁收掉 */
+      panel.hidden = true; loading.hidden = true; boot.hidden = true; shell.hidden = true;   /* 真畫面出來了，靜態開頁與頁殼都收掉 */
       report('開出來');
     } else if (d.gy === 'booking-token') {
       /* 【交接368續十四】換帳號（同一支手機換人輸 PIN）＝憑證換了一張 ⇒ 上一個帳號的快照當場丟掉，下次開頁不會先畫到別人的待辦。 */
-      if (d.token && String(d.token) !== tokGet()) { lastSet(null); 上次 = null; 新值 = null; 棄舊 = true; MK.換憑證清快照 = 1; }
+      if (d.token && String(d.token) !== tokGet()) { lastSet(null); 上次 = null; 新值 = null; 棄舊 = true; 收殼(); MK.換憑證清快照 = 1; }
       if (d.token) { tokSet(String(d.token)); MK.收到token = 1; }        /* 下次開頁就能先畫數字 */
     } else if (d.gy === 'booking-token-clear') {
-      tokSet(''); lastSet(null); 新值 = null; 棄舊 = true; MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
+      tokSet(''); lastSet(null); 新值 = null; 棄舊 = true; 收殼(); MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
     }
   });
   /* 交接293：入口頁已經向伺服器要到的待辦件數，交給站3「我的」頁先畫（它自己那一趟回來會再蓋一次）。
      只交給發出 booking-ready 的那個框（來自本框、沙箱網域），只交帳號、件數、是不是舊值，不交憑證。 */
   var 新值 = null, 框窗 = null, 框源 = '';
+  /* 【交接383 續令一】頁殼那一層：把第一屏那幾樣交給它畫（快照那一包也交，站3 那一包回來照樣再交一次蓋上去）。
+     為什麼交給它而不是只畫在本頁：本頁畫的那一屏在 GitHub Pages 這一側，使用者看得到、
+     但「我的頁」那一欄的官方量法是看框裡 #meToday（量入口到我的.mjs，門檻與量法不准改）⇒ 第一屏要由框送才算。
+     和交給站3 的那一支不同：這裡**連快照那一包也交**（頁殼沒有 ME_TODAY_FULL_ 這種釘住機制，站3 那一側照舊只吃現給的）。
+     只交第一屏會畫的那幾樣，不交憑證、不交班表那一格。 */
+  var 殼窗 = null, 殼源 = '', 殼值 = null;
+  /* 登出／換帳號：頁殼上那一屏是上一個帳號的待辦 ⇒ 當場收掉、不再餵新數字（同 lastSet(null) 那一套）。 */
+  function 收殼() { 殼值 = null; 殼窗 = null; try { shell.hidden = true; shell.src = 'about:blank'; } catch (e) {} MK.收殼 = 1; }
+  function 交給殼() {
+    if (!殼窗 || !殼值 || 殼值.待辦 === null || 殼值.待辦 === undefined) return;
+    try {
+      殼窗.postMessage({ gy: 'entry-todo', 帳號: 殼值.帳號, n: 殼值.待辦, u: 殼值.戶別, f: 殼值.完整 === true,
+        line: 殼值.line || '', 時: 殼值.時, 快照: !!殼值.快照, 舊值: 殼值.舊值, 舊值秒: 殼值.舊值秒 }, 殼源);
+      mark('交給殼');
+    } catch (e) {}
+  }
   function 交給框() {
     if (!新值 || !框窗 || 新值.待辦 === null || 新值.待辦 === undefined) return;
     try { 框窗.postMessage({ gy: 'entry-todo', 帳號: 新值.帳號, n: 新值.待辦, d: 新值.演練, u: 新值.戶別, f: 新值.完整 === true, s: 新值.班, 舊值: 新值.舊值, 舊值秒: 新值.舊值秒 }, 框源); mark('交給框'); } catch (e) {}   /* 交接368續四：件數之外連戶別、演練數一起交 ⇒ 站3 收到就是完整待辦。續十一：f＝資料口說這包是 items 的全部（0 件也算）⇒ 0 件的人不必等自己那一趟。交接381：s＝今天班表那一格（null＝沒有，站3 自己會忽略） */
@@ -359,16 +391,22 @@
         .catch(function (e) { MK.快照錯 = String((e && e.message) || e).slice(0, 60); });
     };
     /* 把站3 那一包存回快照口：下一支手機（或清掉快取的同一支）第一屏就不必等站3 那一趟。
-       只送第一屏會畫的那幾樣，不送班表、不送演練件數、不送憑證以外的任何東西。 */
+       只送第一屏會畫的那幾樣，不送班表、不送演練件數、不送憑證以外的任何東西。
+       【交接383 續令一】多送一個「完整」旗標：頁殼要憑它才敢標完整待辦（不然第一屏只能標 sum、等站3 那一趟回來才變完整，
+       那就又回到 3.4 秒）。它是布林值、不是資料。 */
     var 存快照 = function (d) {
       try {
         fetch(SNAP, { method: 'POST', mode: 'no-cors', credentials: 'omit', keepalive: true,
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ t: tok, w: { 帳號: d.帳號, 待辦: d.待辦, 戶別: d.戶別, 時: d.時 } }) });
+          body: JSON.stringify({ t: tok, w: { 帳號: d.帳號, 待辦: d.待辦, 戶別: d.戶別, 時: d.時, 完整: d.完整 === true } }) });
         MK.存快照 = 1;
       } catch (e) {}
     };
     MK.框先開 = 1; open(0, false);
+    /* 【交接383 續令一】頁殼框：站3 那個框之後、兩支 POST 之前送出（極小專案，實量 0.93–0.99 秒）。
+       站3 那個框照舊先排隊（它最慢、而且決定整套功能幾點能用）；頁殼只送第一屏。 */
+    shell.src = SNAP + '?p=me';
+    MK.殼起跑 = 1; mark('殼起跑');
     問快照();
     /* 【交接383】站3 資料口從兩支改成**一支**：同一個使用者同時打三趟 /exec 會互相等 Google 派工（交接381 實量；
        本單 05:32 的 A/B 也量到多一支就把內框起點推晚 0.46 秒）。第一屏的件數已經由快照口給了（1.3 秒），
