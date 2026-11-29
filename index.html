@@ -96,6 +96,16 @@
   var 自訂 = ls(function () { return localStorage.getItem('gyb_api') || ''; }, '');
   if (自訂 && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{30,130}\/exec\?sapi=1$/.test(自訂)) { API = 自訂; MK.自訂資料口 = 1; }
   else if (自訂) MK.自訂資料口 = '形狀不合已忽略';
+  var 自訂快照 = ls(function () { return localStorage.getItem('gyb_snap') || ''; }, '');   /* 【交接383】量測／回歸要指到別一顆快照口時用；同一道形狀閘 */
+  if (自訂快照 && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{30,130}\/exec$/.test(自訂快照)) { SNAP = 自訂快照; MK.自訂快照口 = 1; }
+  else if (自訂快照) MK.自訂快照口 = '形狀不合已忽略';
+  /* 【交接383】快照口：第一屏那幾個數字的專用小資料口（另一本**極小**的 Apps Script 專案）。
+     為什麼要另一本：站3 那本專案的 /exec 一趟派工實量 1.8–2.9 秒（交接268／382／383 都量到），
+     極小專案的 /exec 實量 0.93–0.99 秒 ⇒ 第一屏改先問它，不等站3 那一趟（交接383/端點盤點.md）。
+     它只存／回「這張 token 自己那一份、台北同一天」的四樣：件數、戶別、戰情列那一行、資料時間（不存班表、不存演練件數）。
+     拿不到（跨日／沒存過／連不上）就照舊等站3 資料口 ⇒ 這一條是加上去的捷徑，不是取代。
+     覆蓋用 localStorage 的 gyb_snap、同一道形狀閘，不吃網址參數（理由同下面 gyb_api）。 */
+  var SNAP = 'https://script.google.com/macros/s/AKfycbxydLit5-X41iP0BtfH53E3fiTmh8bBEQs7hVjl6jDKPqredEuahUARxYUpQdcZhHL-aQ/exec';
   var TK = 'gyb_token', LK = 'gyb_last';   /* 本機存：登入憑證、上次的數字 */
   var $ = function (id) { return document.getElementById(id); };
   var boot = $('boot'), app = $('app'), panel = $('panel'), loading = $('loading');
@@ -119,7 +129,9 @@
     var u = (d.戶別 || []).filter(function (x) { return x; });
     $('u').textContent = u.length ? (u.slice(0, 3).join('、') + (u.length > 3 ? ' 等 ' + u.length + ' 戶' : '')) : '';
     $('lbl').textContent = (舊 && d.日 && d.日 !== 台北日()) ? '上次' : '今天';
-    $('age').textContent = 舊 ? ('資料時間 ' + 時標(d) + '，正在更新…') : ('剛更新 ' + String(d.時 || '').slice(0, 5));
+    /* 【交接383】快照口那一包＝伺服器上這張 token 自己那一份、台北同一天的，但不是這一秒現算的
+       ⇒ 照「上次的數字」同一套標法標資料時間＋正在更新，不冒充剛更新。 */
+    $('age').textContent = (舊 || d.快照) ? ('資料時間 ' + 時標(d) + '，正在更新…') : ('剛更新 ' + String(d.時 || '').slice(0, 5));
   }
   /* ── 畫面（只用 textContent：資料一律當文字，不組 HTML） ── */
   var 已畫 = false;   /* 畫面上已經有數字了沒：決定等一下開框時要不要蓋「開啟中…」那張卡片 */
@@ -140,7 +152,10 @@
     w.classList.toggle('ph', !d.line);
     待辦列(d, 舊);
     mark(舊 ? '畫上次' : '畫新值');
-    if (!舊) { 新值 = d; 交給框(); }
+    /* 【交接383】快照那一包**不交給站3 內框**：站3 收到「完整待辦」就不再被自己那一趟蓋回（前端_js.html:718 ME_TODAY_FULL_），
+       交一包可能幾十分鐘前的進去，框裡會整場停在舊數字。框那一側照舊只吃站3 資料口現給的那一包，或框自己那一趟。 */
+    if (!舊 && d.快照) mark('畫快照');
+    if (!舊 && !d.快照) { 新值 = d; 交給框(); }
   }
 
   /* ① 有上次的資料就先畫——這一步不等網路，是「0.1 秒內看到數字」的來源 */
@@ -311,6 +326,7 @@
         MK.伺服器ms = j.ms;
         paint(d, false);
         lastSet(d); 上次 = d;
+        存快照(d);                 /* 【交接383】正式來源這一包存回快照口，給下一支手機的第一屏用 */
         落回('數字已畫');          /* 數字先出來，再把完整系統載進框裡（載好自動換） */
       })
       .catch(function (e) {
@@ -324,8 +340,40 @@
        【交接381】順序改成「框的 /exec 先送出，兩支 POST 才送」（原本相反）。同一個使用者同時打三趟 /exec 會互相等 Google 派工，
        而框那一趟決定「我的」頁幾點開始畫（實量：我的頁完整待辦＝內框起點＋0.355 秒，10 趟全中）⇒ 讓它先排隊。
        實量 A/B（5＋5 交錯，02:36–02:40，正式 @584，兩趟）：我的頁中位 3.79 ⇒ 3.44–3.47 秒，入口數字 2.80 ⇒ 2.65–2.76 秒，兩欄都沒變差。 */
+    /* 【交接383】快照口那一趟：極小專案，實量 0.93–0.99 秒（站3 那本 1.8–2.9）⇒ 第一屏先讓它畫。
+       三件事都不動：站3 那兩支照發、框照先開、站3 回來的那一包照樣覆蓋並交給框。
+       站3 已經回過（定案）或憑證換掉（棄舊）就整包不畫；沒存過／跨日／連不上就什麼都不做，照舊等站3。 */
+    var 問快照 = function () {
+      fetch(SNAP, { method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ t: tok }) })
+        .then(function (r) { return r.text(); })
+        .then(function (txt) {
+          var j = null; try { j = JSON.parse(txt); } catch (e) {}
+          if (定案 || 棄舊 || 新值) { MK.快照晚到 = 1; return; }
+          if (!j || !j.ok || !j.有 || !j.d) { MK.快照無 = (j && j.需登入) ? '需登入' : 1; return; }
+          MK.快照秒 = j.秒;                    /* 畫出來的那一包存了幾秒（每一趟量測都留這個數字） */
+          var d = j.d; d.快照 = true; d.日 = 台北日(); d.line = '';   /* 戰情列不吃快照：那六個數字要跟框裡的 #warline 逐一相同（回歸 B2），只能用站3 現給的那一份 */
+          paint(d, false);
+          lastSet(d); 上次 = d;                /* 同一支手機下次開頁就先畫得出來（和站3 那一包同一套存法） */
+        })
+        .catch(function (e) { MK.快照錯 = String((e && e.message) || e).slice(0, 60); });
+    };
+    /* 把站3 那一包存回快照口：下一支手機（或清掉快取的同一支）第一屏就不必等站3 那一趟。
+       只送第一屏會畫的那幾樣，不送班表、不送演練件數、不送憑證以外的任何東西。 */
+    var 存快照 = function (d) {
+      try {
+        fetch(SNAP, { method: 'POST', mode: 'no-cors', credentials: 'omit', keepalive: true,
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ t: tok, w: { 帳號: d.帳號, 待辦: d.待辦, 戶別: d.戶別, 時: d.時 } }) });
+        MK.存快照 = 1;
+      } catch (e) {}
+    };
     MK.框先開 = 1; open(0, false);
-    打資料口(1); 打資料口(1);
+    問快照();
+    /* 【交接383】站3 資料口從兩支改成**一支**：同一個使用者同時打三趟 /exec 會互相等 Google 派工（交接381 實量；
+       本單 05:32 的 A/B 也量到多一支就把內框起點推晚 0.46 秒）。第一屏的件數已經由快照口給了（1.3 秒），
+       站3 這一支只負責「戰情列那一行＋交給框的完整待辦＋把新的一包存回快照口」⇒ 不必再用兩支搶先到。 */
+    打資料口(1);
   }
 })();
 </script>
