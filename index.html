@@ -222,7 +222,7 @@
   var 新值 = null, 框窗 = null, 框源 = '';
   function 交給框() {
     if (!新值 || !框窗 || 新值.待辦 === null || 新值.待辦 === undefined) return;
-    try { 框窗.postMessage({ gy: 'entry-todo', 帳號: 新值.帳號, n: 新值.待辦, d: 新值.演練, u: 新值.戶別, 舊值: 新值.舊值, 舊值秒: 新值.舊值秒 }, 框源); mark('交給框'); } catch (e) {}   /* 交接368續四：件數之外連戶別、演練數一起交 ⇒ 站3 收到就是完整待辦 */
+    try { 框窗.postMessage({ gy: 'entry-todo', 帳號: 新值.帳號, n: 新值.待辦, d: 新值.演練, u: 新值.戶別, f: 新值.完整 === true, 舊值: 新值.舊值, 舊值秒: 新值.舊值秒 }, 框源); mark('交給框'); } catch (e) {}   /* 交接368續四：件數之外連戶別、演練數一起交 ⇒ 站3 收到就是完整待辦。續十一：f＝資料口說這包是 items 的全部（0 件也算）⇒ 0 件的人不必等自己那一趟 */
   }
   $('bRetry').onclick = function () { 框起跑 = false; open(0, true); };
 
@@ -281,6 +281,7 @@
           line: bt ? (bt.line || '') : (wr && wr.ok ? (wr.line || '') : ''),
           時: j.時 || '',
           演練: bt && typeof bt.演練 === 'number' ? bt.演練 : null, 戶別: (bt && bt.戶別) || null,   /* 交接368續四：資料口多回的兩欄（沒有就是 null ⇒ 站3 照 293 原樣只畫件數） */
+          完整: !!(bt && bt.完整),   /* 交接368續十一：資料口說這包是 items 的全部（0 件也完整）⇒ 轉給站3 當完整待辦畫 */
           舊值: !!(bt ? bt.舊值 : (td && td.todo && td.todo.舊值)), 舊值秒: Number(bt ? bt.舊值秒 : (td && td.todo && td.todo.舊值秒)) || 0   /* 交接293：伺服器說這個件數是同日長備份 ⇒ 照轉給站3 標時間 */
         };
         MK.伺服器ms = j.ms;
