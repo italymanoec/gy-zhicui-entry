@@ -34,6 +34,7 @@
   #bhead b { font-size:16px; } #bhead span { font-size:13px; opacity:.9; }
   #todo { background:var(--card); margin:10px; border-radius:12px; padding:14px; }
   #todo .n { font-size:28px; color:var(--red); font-weight:700; }
+  #todo .u { font-size:15px; line-height:1.6; margin-top:4px; }   /* 交接368續十四：待辦那幾戶（和站3「我的」頁同一套印法） */
   #war { background:var(--card); margin:0 10px 10px; border-radius:12px; padding:12px 14px; font-size:14px; line-height:1.7; white-space:pre-wrap; }
   .age { font-size:12px; color:var(--muted); margin-top:6px; }
   .ph { color:var(--muted); font-weight:400; }
@@ -60,7 +61,7 @@
 <!-- 首屏骨架：純 HTML，不等 JS、不等網路 -->
 <div id="boot" hidden>
   <div id="bhead"><b>冠億199案 買賣預約單</b><span id="who">—</span></div>
-  <div id="todo">今天 <span class="n ph" id="n">—</span> 件待辦<div class="age" id="age">讀取中…</div></div>
+  <div id="todo"><span id="lbl">今天</span> <span class="n ph" id="n">—</span> 件待辦<div class="u" id="u"></div><div class="age" id="age">讀取中…</div></div>
   <div id="war" class="ph">戰情列讀取中…</div>
 </div>
 
@@ -104,10 +105,26 @@
   function tokGet(){ return ls(function(){ return localStorage.getItem(TK) || ''; }, ''); }
   function tokSet(v){ ls(function(){ v ? localStorage.setItem(TK, v) : localStorage.removeItem(TK); }); }
   function lastGet(){ return ls(function(){ return JSON.parse(localStorage.getItem(LK) || 'null'); }, null); }
-  function lastSet(o){ ls(function(){ o ? localStorage.setItem(LK, JSON.stringify(o)) : localStorage.removeItem(LK); }); }
+  /* 【交接368續十四】存快照時連「台北日期」一起存：隔夜的快照照畫，但標的是「上次 N 件（資料時間 M/D HH:MM）」，不冒充今天。 */
+  function 台北日(){ return ls(function(){ return new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' }); }, ''); }
+  function lastSet(o){ ls(function(){ if (!o) return localStorage.removeItem(LK); o.日 = 台北日(); localStorage.setItem(LK, JSON.stringify(o)); }); }
+  /* 資料時間：同一天只印 HH:MM，隔夜多印 M/D。伺服器給的 時 是 HH:mm:ss ⇒ 切前 5 碼。 */
+  function 時標(d){ var t = String(d.時 || '').slice(0, 5), 同 = !d.日 || d.日 === 台北日(); return (同 ? '' : d.日.slice(5).replace('-', '/') + ' ') + (t || '上次'); }
 
+  /* 【交接368續十四】待辦那一列（件數以外的三樣）：那幾戶、今天／上次、資料時間。
+     那幾戶的印法照站3「我的」頁 meToday_ 同一套（前 3 戶＋等 N 戶）⇒ 框好了換過去不跳版；
+     隔夜的快照把「今天」換成「上次」（數字是那一天的，不冒充今天）。 */
+  function 待辦列(d, 舊) {
+    var u = (d.戶別 || []).filter(function (x) { return x; });
+    $('u').textContent = u.length ? (u.slice(0, 3).join('、') + (u.length > 3 ? ' 等 ' + u.length + ' 戶' : '')) : '';
+    $('lbl').textContent = (舊 && d.日 && d.日 !== 台北日()) ? '上次' : '今天';
+    $('age').textContent = 舊 ? ('資料時間 ' + 時標(d) + '，正在更新…') : ('剛更新 ' + String(d.時 || '').slice(0, 5));
+  }
   /* ── 畫面（只用 textContent：資料一律當文字，不組 HTML） ── */
   var 已畫 = false;   /* 畫面上已經有數字了沒：決定等一下開框時要不要蓋「開啟中…」那張卡片 */
+  /* 【交接368續十四】登出／換帳號之後，用舊憑證發出去、還在路上的那一支回應不准再畫、不准再存快照
+     （不然下次開頁會先畫出上一個帳號的待辦）。 */
+  var 棄舊 = false;
   function paint(d, 舊) {
     已畫 = true;
     if (!ready) boot.hidden = false;
@@ -120,13 +137,15 @@
     var w = $('war');
     w.textContent = (d.line || '').replace(/｜今日[^｜]*/, '') || '戰情列讀取中…';
     w.classList.toggle('ph', !d.line);
-    $('age').textContent = 舊 ? ('上次的數字（' + (d.時 || '') + '），正在更新…') : ('剛更新 ' + (d.時 || ''));
+    待辦列(d, 舊);
     mark(舊 ? '畫上次' : '畫新值');
     if (!舊) { 新值 = d; 交給框(); }
   }
 
   /* ① 有上次的資料就先畫——這一步不等網路，是「0.1 秒內看到數字」的來源 */
   var 上次 = lastGet();
+  /* 【交接368續十四】沒有登入憑證還留著快照（登出那則訊息沒收到／被清掉一半）⇒ 當場丟掉，不給下一個拿手機的人看見上一個人的待辦。 */
+  if (上次 && !tokGet()) { lastSet(null); 上次 = null; MK.無token清快照 = 1; }
   if (上次) paint(上次, true);
 
   /* ── iframe 那三條路：和 index.html 一字不差（不帶登入 → 主入口 → 備用路徑），一條都不拿掉 ── */
@@ -212,9 +231,11 @@
       panel.hidden = true; loading.hidden = true; boot.hidden = true;   /* 真畫面出來了，靜態開頁收掉 */
       report('開出來');
     } else if (d.gy === 'booking-token') {
+      /* 【交接368續十四】換帳號（同一支手機換人輸 PIN）＝憑證換了一張 ⇒ 上一個帳號的快照當場丟掉，下次開頁不會先畫到別人的待辦。 */
+      if (d.token && String(d.token) !== tokGet()) { lastSet(null); 上次 = null; 新值 = null; 棄舊 = true; MK.換憑證清快照 = 1; }
       if (d.token) { tokSet(String(d.token)); MK.收到token = 1; }        /* 下次開頁就能先畫數字 */
     } else if (d.gy === 'booking-token-clear') {
-      tokSet(''); lastSet(null); 新值 = null; MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
+      tokSet(''); lastSet(null); 新值 = null; 棄舊 = true; MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
     }
   });
   /* 交接293：入口頁已經向伺服器要到的待辦件數，交給站3「我的」頁先畫（它自己那一趟回來會再蓋一次）。
@@ -266,6 +287,7 @@
           return;
         }
         定案 = true; mark('資料到手'); clearTimeout(逾時);
+        if (棄舊) { MK.舊憑證回應不吃 = 1; return; }   /* 【交接368續十四】這張憑證已經換掉／登出了 ⇒ 這包資料連畫面都不上 */
         if (!j || !j.ok) {
           if (j && j.需登入) { tokSet(''); lastSet(null); 上次 = null; MK.需登入 = 1; return 落回('需登入'); }
           if (j && j.忙) MK.忙因 = String(j.忙因 || '').slice(0, 20);
