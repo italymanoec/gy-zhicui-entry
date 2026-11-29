@@ -107,7 +107,8 @@
   function lastGet(){ return ls(function(){ return JSON.parse(localStorage.getItem(LK) || 'null'); }, null); }
   /* 【交接368續十四】存快照時連「台北日期」一起存：隔夜的快照照畫，但標的是「上次 N 件（資料時間 M/D HH:MM）」，不冒充今天。 */
   function 台北日(){ return ls(function(){ return new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' }); }, ''); }
-  function lastSet(o){ ls(function(){ if (!o) return localStorage.removeItem(LK); o.日 = 台北日(); localStorage.setItem(LK, JSON.stringify(o)); }); }
+  /* 【交接381】班表那一格只「過手」交給站3，不存進手機：快照白名單（自測甲4）維持原來那幾欄，手機上不留當天班別。 */
+  function lastSet(o){ ls(function(){ if (!o) return localStorage.removeItem(LK); var c = {}; for (var k in o) if (k !== '班') c[k] = o[k]; c.日 = 台北日(); localStorage.setItem(LK, JSON.stringify(c)); }); }
   /* 資料時間：同一天只印 HH:MM，隔夜多印 M/D。伺服器給的 時 是 HH:mm:ss ⇒ 切前 5 碼。 */
   function 時標(d){ var t = String(d.時 || '').slice(0, 5), 同 = !d.日 || d.日 === 台北日(); return (同 ? '' : d.日.slice(5).replace('-', '/') + ' ') + (t || '上次'); }
 
@@ -243,7 +244,7 @@
   var 新值 = null, 框窗 = null, 框源 = '';
   function 交給框() {
     if (!新值 || !框窗 || 新值.待辦 === null || 新值.待辦 === undefined) return;
-    try { 框窗.postMessage({ gy: 'entry-todo', 帳號: 新值.帳號, n: 新值.待辦, d: 新值.演練, u: 新值.戶別, f: 新值.完整 === true, 舊值: 新值.舊值, 舊值秒: 新值.舊值秒 }, 框源); mark('交給框'); } catch (e) {}   /* 交接368續四：件數之外連戶別、演練數一起交 ⇒ 站3 收到就是完整待辦。續十一：f＝資料口說這包是 items 的全部（0 件也算）⇒ 0 件的人不必等自己那一趟 */
+    try { 框窗.postMessage({ gy: 'entry-todo', 帳號: 新值.帳號, n: 新值.待辦, d: 新值.演練, u: 新值.戶別, f: 新值.完整 === true, s: 新值.班, 舊值: 新值.舊值, 舊值秒: 新值.舊值秒 }, 框源); mark('交給框'); } catch (e) {}   /* 交接368續四：件數之外連戶別、演練數一起交 ⇒ 站3 收到就是完整待辦。續十一：f＝資料口說這包是 items 的全部（0 件也算）⇒ 0 件的人不必等自己那一趟。交接381：s＝今天班表那一格（null＝沒有，站3 自己會忽略） */
   }
   $('bRetry').onclick = function () { 框起跑 = false; open(0, true); };
 
@@ -304,6 +305,7 @@
           時: j.時 || '',
           演練: bt && typeof bt.演練 === 'number' ? bt.演練 : null, 戶別: (bt && bt.戶別) || null,   /* 交接368續四：資料口多回的兩欄（沒有就是 null ⇒ 站3 照 293 原樣只畫件數） */
           完整: !!(bt && bt.完整),   /* 交接368續十一：資料口說這包是 items 的全部（0 件也完整）⇒ 轉給站3 當完整待辦畫 */
+          班: (bt && typeof bt.班 === 'string') ? bt.班 : null,   /* 交接381：今天班表那一格（資料口從第一波快照拿，沒有多讀表）；拿不到就是 null ⇒ 站3 照 368續十一 原樣只畫待辦 */
           舊值: !!(bt ? bt.舊值 : (td && td.todo && td.todo.舊值)), 舊值秒: Number(bt ? bt.舊值秒 : (td && td.todo && td.todo.舊值秒)) || 0   /* 交接293：伺服器說這個件數是同日長備份 ⇒ 照轉給站3 標時間 */
         };
         MK.伺服器ms = j.ms;
@@ -318,9 +320,12 @@
         落回('資料口不通');          /* 連不上資料口：絕不白屏，走現行三條路 */
       });
     };
-    打資料口(1); 打資料口(1);
-    /* 交接293：不等數字、不等 2.5 秒，一開就同時載 iframe（數字回來照樣先畫在上面，框好了才換） */
+    /* 交接293：不等數字、不等 2.5 秒，一開就同時載 iframe（數字回來照樣先畫在上面，框好了才換）
+       【交接381】順序改成「框的 /exec 先送出，兩支 POST 才送」（原本相反）。同一個使用者同時打三趟 /exec 會互相等 Google 派工，
+       而框那一趟決定「我的」頁幾點開始畫（實量：我的頁完整待辦＝內框起點＋0.355 秒，10 趟全中）⇒ 讓它先排隊。
+       實量 A/B（5＋5 交錯，02:36–02:40，正式 @584，兩趟）：我的頁中位 3.79 ⇒ 3.44–3.47 秒，入口數字 2.80 ⇒ 2.65–2.76 秒，兩欄都沒變差。 */
     MK.框先開 = 1; open(0, false);
+    打資料口(1); 打資料口(1);
   }
 })();
 </script>
