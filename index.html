@@ -244,9 +244,12 @@
     if (!/(^|\.)(googleusercontent\.com|google\.com)$/.test(h)) return;   /* 只收站3 那一側的訊息 */
     /* 憑證相關的兩種訊息再加兩道：來源必須是沙箱網域（站3 畫面跑在那裡），而且必須出自我們自己開的框。
        不加的話，任何能在 Google 網域下塞一個框／開一個視窗的人都能塞一張 token 進來（token fixation）。 */
+    /* 【交接299】憑證進出共用關卡：來源要剛好是站3 這個專案實量到的沙箱主機，而且發訊息的視窗往上剛好兩層就是我們開的框。Google 哪天換了主機：憑證收不到也交不出，退回每次輸 PIN，不會漏。 */
+    var 沙箱源 = 'https://n-nflm3uz3plmnxzf6eg7th2gtqccffni3hrv74hi-0lu-script.googleusercontent.com';
+    function 站3那層(ev) { try { return ev.origin === 沙箱源 && ev.source.parent.parent === app.contentWindow; } catch (e) { return false; } }
     if (d.gy === 'booking-token' || d.gy === 'booking-token-clear') {
-      if (!/(^|\.)googleusercontent\.com$/.test(h)) { MK.訊息來源不合 = h; return; }
-      if (!來自本框(ev.source)) { MK.訊息非本框 = 1; return; }
+      if (ev.origin !== 沙箱源) { MK.訊息來源不合 = h; return; }
+      if (!站3那層(ev)) { MK.訊息非本框 = 1; return; }
     }
     /* 【交接383 續令一】頁殼那一層的兩則訊息（只收沙箱網域、而且必須出自我們自己開的那個殼框）：
        shell-ready＝頁殼載好了（可以把數字交過去）；shell-painted＝它已經把待辦畫出來了 ⇒ 靜態開頁那一層收掉，讓它見人。 */
@@ -258,6 +261,7 @@
     }
     if (d.gy === 'booking-ready') {
       if (/(^|\.)googleusercontent\.com$/.test(h) && 來自本框(ev.source)) { 框窗 = ev.source; 框源 = ev.origin; 交給框(); }
+      if (d.ask && 站3那層(ev)) { var 還 = tokGet(); if (還) { try { ev.source.postMessage({ gy: 'entry-token', token: 還, n: String(d.ask) }, 沙箱源); mark('交回憑證'); } catch (e) {} } }
       if (ready) return;
       ready = true; clearTimeout(timer); mark('框好');
       panel.hidden = true; loading.hidden = true; boot.hidden = true; shell.hidden = true;   /* 真畫面出來了，靜態開頁與頁殼都收掉 */
