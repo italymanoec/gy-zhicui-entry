@@ -124,10 +124,27 @@
       btns.hidden = false; loading.hidden = true;
     }, WAIT_MS);
   }
+  /* 【站3QR實測1202】/app/ 之前沒有憑證進出：站3 在「不帶登入」的框裡（credentialless，每次都是空儲存）每次開都回登入頁要輸 PIN。
+     補上和根目錄入口頁一樣的兩件事：①收站3 登入後送來的憑證（booking-token／booking-token-clear）存本機 gyb_token（與根目錄入口頁同來源同一把鑰名）；
+     ②站3 開出來帶 ask 時，把存好的憑證交回那一個框（entry-token）。兩種都要：來源剛好是站3 實量的沙箱主機、且發訊息的視窗往上剛好兩層就是我們開的框；
+     不合就忽略（Google 換主機時憑證收不到也交不出，退回輸 PIN，不會漏）。不存客戶資料、不印憑證。 */
+  var TK = 'gyb_token';
+  function tokGet() { try { return localStorage.getItem(TK) || ''; } catch (e) { return ''; } }
+  function tokSet(v) { try { v ? localStorage.setItem(TK, v) : localStorage.removeItem(TK); } catch (e) {} }
+  var SANDBOX = 'https://n-nflm3uz3plmnxzf6eg7th2gtqccffni3hrv74hi-0lu-script.googleusercontent.com';
+  function fromS3(ev) { try { return ev.origin === SANDBOX && ev.source.parent.parent === app.contentWindow; } catch (e) { return false; } }
   window.addEventListener('message', function (ev) {
     var d = ev.data;
-    if (!d || d.gy !== 'booking-ready' || ready) return;
-    if (!/(^|\.)(googleusercontent\.com|google\.com)$/.test(new URL(ev.origin).hostname)) return;
+    if (!d || !d.gy) return;
+    if (d.gy === 'booking-token' || d.gy === 'booking-token-clear') {
+      if (!fromS3(ev)) return;
+      if (d.gy === 'booking-token') { if (d.token) tokSet(String(d.token)); } else tokSet('');
+      return;
+    }
+    if (d.gy !== 'booking-ready') return;
+    try { if (!/(^|\.)(googleusercontent\.com|google\.com)$/.test(new URL(ev.origin).hostname)) return; } catch (e) { return; }
+    if (d.ask && fromS3(ev)) { var tk = tokGet(); if (tk) { try { ev.source.postMessage({ gy: 'entry-token', token: tk, n: String(d.ask) }, SANDBOX); } catch (e) {} } }
+    if (ready) return;
     ready = true; clearTimeout(timer); clearTimeout(offT); panel.hidden = true; loading.hidden = true;
     report('開出來');
   });
