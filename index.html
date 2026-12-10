@@ -276,7 +276,7 @@
     } else if (d.gy === 'entry-store') {
       storeSet(d.kv);
     } else if (d.gy === 'booking-token-clear') {
-      tokSet(''); lastSet(null); 新值 = null; 棄舊 = true; 收殼(); MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
+      tokSet(''); storeSet({}); lastSet(null); 新值 = null; 棄舊 = true; 收殼(); MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
     }
   });
   /* 交接293：入口頁已經向伺服器要到的待辦件數，交給站3「我的」頁先畫（它自己那一趟回來會再蓋一次）。

@@ -141,7 +141,7 @@
     if (!d || !d.gy) return;
     if (d.gy === 'booking-token' || d.gy === 'booking-token-clear' || d.gy === 'entry-store') {
       if (!fromS3(ev)) return;
-      if (d.gy === 'entry-store') storeSet(d.kv); else if (d.gy === 'booking-token') { if (d.token) tokSet(String(d.token)); } else tokSet('');
+      if (d.gy === 'entry-store') storeSet(d.kv); else if (d.gy === 'booking-token') { if (d.token) tokSet(String(d.token)); } else { tokSet(''); storeSet({}); }
       return;
     }
     if (d.gy !== 'booking-ready') return;
