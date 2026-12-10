@@ -121,6 +121,9 @@
   function ls(fn, d) { try { return fn(); } catch (e) { return d; } }
   function tokGet(){ return ls(function(){ return localStorage.getItem(TK) || ''; }, ''); }
   function tokSet(v){ ls(function(){ v ? localStorage.setItem(TK, v) : localStorage.removeItem(TK); }); }
+  /* 【交接535】站3 框（credentialless）的草稿、裝置碼鏡像一份放這裡（鍵 gyb_store）：框關頁就清，重開時跟憑證同一則交回。只收白名單鍵、字串、合計 1MB 內。 */
+  function storeGet(){ try { return JSON.parse(localStorage.getItem('gyb_store') || '{}'); } catch (e) { return {}; } }
+  function storeSet(kv){ try { var o = {}, n = 0; Object.keys(kv || {}).forEach(function (k) { var v = String(kv[k]); if ((k === 'gy_booking_dev' || k.indexOf('bk3_draft_v2|') === 0) && (n += k.length + v.length) < 1e6) o[k] = v; }); localStorage.setItem('gyb_store', JSON.stringify(o)); } catch (e) {} }
   function lastGet(){ return ls(function(){ return JSON.parse(localStorage.getItem(LK) || 'null'); }, null); }
   /* 【交接368續十四】存快照時連「台北日期」一起存：隔夜的快照照畫，但標的是「上次 N 件（資料時間 M/D HH:MM）」，不冒充今天。 */
   function 台北日(){ return ls(function(){ return new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' }); }, ''); }
@@ -247,7 +250,7 @@
     /* 【交接299】憑證進出共用關卡：來源要剛好是站3 這個專案實量到的沙箱主機，而且發訊息的視窗往上剛好兩層就是我們開的框。Google 哪天換了主機：憑證收不到也交不出，退回每次輸 PIN，不會漏。 */
     var 沙箱源 = 'https://n-nflm3uz3plmnxzf6eg7th2gtqccffni3hrv74hi-0lu-script.googleusercontent.com';
     function 站3那層(ev) { try { return ev.origin === 沙箱源 && ev.source.parent.parent === app.contentWindow; } catch (e) { return false; } }
-    if (d.gy === 'booking-token' || d.gy === 'booking-token-clear') {
+    if (d.gy === 'booking-token' || d.gy === 'booking-token-clear' || d.gy === 'entry-store') {
       if (ev.origin !== 沙箱源) { MK.訊息來源不合 = h; return; }
       if (!站3那層(ev)) { MK.訊息非本框 = 1; return; }
     }
@@ -261,7 +264,7 @@
     }
     if (d.gy === 'booking-ready') {
       if (/(^|\.)googleusercontent\.com$/.test(h) && 來自本框(ev.source)) { 框窗 = ev.source; 框源 = ev.origin; 交給框(); }
-      if (d.ask && 站3那層(ev)) { var 還 = tokGet(); if (還) { try { ev.source.postMessage({ gy: 'entry-token', token: 還, n: String(d.ask) }, 沙箱源); mark('交回憑證'); } catch (e) {} } }
+      if (d.ask && 站3那層(ev)) { var 還 = tokGet(); try { ev.source.postMessage({ gy: 'entry-token', token: 還, n: String(d.ask), kv: storeGet() }, 沙箱源); if (還) mark('交回憑證'); } catch (e) {} }   /* 交接535：沒憑證也交回草稿 */
       if (ready) return;
       ready = true; clearTimeout(timer); mark('框好');
       panel.hidden = true; loading.hidden = true; boot.hidden = true; shell.hidden = true;   /* 真畫面出來了，靜態開頁與頁殼都收掉 */
@@ -270,6 +273,8 @@
       /* 【交接368續十四】換帳號（同一支手機換人輸 PIN）＝憑證換了一張 ⇒ 上一個帳號的快照當場丟掉，下次開頁不會先畫到別人的待辦。 */
       if (d.token && String(d.token) !== tokGet()) { lastSet(null); 上次 = null; 新值 = null; 棄舊 = true; 收殼(); MK.換憑證清快照 = 1; }
       if (d.token) { tokSet(String(d.token)); MK.收到token = 1; }        /* 下次開頁就能先畫數字 */
+    } else if (d.gy === 'entry-store') {
+      storeSet(d.kv);
     } else if (d.gy === 'booking-token-clear') {
       tokSet(''); lastSet(null); 新值 = null; 棄舊 = true; 收殼(); MK.清token = 1;                          /* 登出／逾期：連上次的數字一起丟 */
     }
